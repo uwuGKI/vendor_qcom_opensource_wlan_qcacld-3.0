@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: ISC
+#
+# OnePlus 6T (fajita) WLAN profile.
+#
+# SDM845 integrates a WCN3990 (adrastea) over the SNOC path, which is the
+# hardware the qcs40x.snoc.perf profile describes: ROME_IF=snoc, HELIUMPLUS,
+# WIFI_3_0_ADRASTEA, AR900B and HIF_SNOC, with 11ax disabled because the
+# WCN3990 is an 11ac part.  Keep that hardware description and add the only
+# kernel-interface difference: the Qualcomm PM QoS AFFINE_CORES extension is
+# not part of the GKI 5.15 ABI, so use the generic per-CPU dev_pm_qos path.
+include $(WLAN_ROOT)/configs/qcs40x.snoc.perf_defconfig
+
+CONFIG_WLAN_CLD_DEV_PM_QOS := y
