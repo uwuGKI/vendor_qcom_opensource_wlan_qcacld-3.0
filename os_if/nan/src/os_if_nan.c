@@ -29,7 +29,7 @@
 #include "wlan_nan_api.h"
 #include "nan_ucfg_api.h"
 #include "wlan_osif_priv.h"
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "wlan_cfg80211.h"
 #include "wlan_objmgr_psoc_obj.h"
 #include "wlan_objmgr_pdev_obj.h"

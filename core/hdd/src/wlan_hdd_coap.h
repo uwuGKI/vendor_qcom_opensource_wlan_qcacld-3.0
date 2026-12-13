@@ -24,7 +24,7 @@
 #define __WLAN_HDD_COAP_H
 
 #ifdef WLAN_FEATURE_COAP
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 
 /**
  * wlan_hdd_cfg80211_coap_offload() - configure CoAP offloading

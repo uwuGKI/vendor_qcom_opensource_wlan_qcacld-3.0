@@ -47,8 +47,8 @@
 
 #include <linux/netdevice.h>
 #include <linux/skbuff.h>
-#include <net/cfg80211.h>
-#include <linux/ieee80211.h>
+#include <platform/net/cfg80211.h>
+#include <platform/linux/ieee80211.h>
 #include <qdf_delayed_work.h>
 #include <qdf_list.h>
 #include <qdf_types.h>

@@ -24,7 +24,7 @@
  */
 
 #include <wlan_hdd_includes.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "wlan_osif_priv.h"
 #include "qdf_trace.h"
 #include "wlan_hdd_main.h"

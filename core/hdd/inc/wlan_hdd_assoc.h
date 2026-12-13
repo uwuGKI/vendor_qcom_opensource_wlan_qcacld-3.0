@@ -29,8 +29,8 @@
 #include <sme_api.h>
 #include <wlan_defs.h>
 #include "cdp_txrx_peer_ops.h"
-#include <net/cfg80211.h>
-#include <linux/ieee80211.h>
+#include <platform/net/cfg80211.h>
+#include <platform/linux/ieee80211.h>
 
 #define HDD_TIME_STRING_LEN 24
 

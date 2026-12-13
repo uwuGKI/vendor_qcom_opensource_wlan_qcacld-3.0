@@ -25,7 +25,7 @@
 #include "qdf_types.h"
 #include "qdf_status.h"
 #include "qca_vendor.h"
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 
 #ifdef WLAN_FEATURE_PEER_TXQ_FLUSH_CONF
 extern const struct nla_policy

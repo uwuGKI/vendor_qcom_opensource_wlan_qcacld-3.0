@@ -51,7 +51,7 @@
 #include <wlan_objmgr_vdev_obj.h>
 #include <wlan_utility.h>
 #include <linux/netdevice.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include <qca_vendor.h>
 #include <wlan_scan_api.h>
 #include "wlan_reg_services_api.h"

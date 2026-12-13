@@ -26,7 +26,7 @@
 #include "qdf_types.h"
 #include "qdf_status.h"
 #include "qca_vendor.h"
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "wlan_hdd_object_manager.h"
 
 #if defined(WIFI_POS_CONVERGED) && defined(WLAN_FEATURE_RTT_11AZ_SUPPORT)

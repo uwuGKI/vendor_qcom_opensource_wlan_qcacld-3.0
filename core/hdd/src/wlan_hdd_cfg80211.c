@@ -33,7 +33,7 @@
 #include "osif_sync.h"
 #include <wlan_hdd_includes.h>
 #include <net/arp.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include <net/mac80211.h>
 #include <wlan_hdd_wowl.h>
 #include <ani_global.h>

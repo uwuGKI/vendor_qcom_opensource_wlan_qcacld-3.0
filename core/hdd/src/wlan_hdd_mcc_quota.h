@@ -27,7 +27,7 @@
 #include "qdf_types.h"
 #include "qdf_status.h"
 #include "qca_vendor.h"
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 
 struct hdd_context;
 struct hdd_adapter;

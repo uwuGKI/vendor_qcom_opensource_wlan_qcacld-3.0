@@ -31,7 +31,7 @@
 #include <linux/wireless.h>
 #include "osif_sync.h"
 #include <wlan_hdd_includes.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "sme_api.h"
 #include "wlan_hdd_cfg80211.h"
 #include "wlan_hdd_hostapd.h"

@@ -72,7 +72,7 @@
 
 #include <net/addrconf.h>
 #include <linux/wireless.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include <linux/inetdevice.h>
 #include <net/addrconf.h>
 #include "wlan_hdd_cfg80211.h"

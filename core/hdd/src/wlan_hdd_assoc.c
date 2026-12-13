@@ -29,10 +29,10 @@
 #include "dot11f.h"
 #include "wlan_hdd_power.h"
 #include "wlan_hdd_trace.h"
-#include <linux/ieee80211.h>
+#include <platform/linux/ieee80211.h>
 #include <linux/wireless.h>
 #include <linux/etherdevice.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "wlan_hdd_cfg80211.h"
 #include "csr_inside_api.h"
 #include "wlan_hdd_p2p.h"

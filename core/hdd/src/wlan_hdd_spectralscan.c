@@ -25,7 +25,7 @@
 #include <linux/version.h>
 #include <linux/module.h>
 #include <linux/kernel.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "osif_sync.h"
 #include "wlan_hdd_includes.h"
 #include "cds_api.h"

@@ -25,7 +25,7 @@
 #include <linux/wireless.h>
 #include "osif_sync.h"
 #include <wlan_hdd_includes.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "qdf_trace.h"
 #include "qdf_types.h"
 #include "wlan_hdd_wifi_pos_pasn.h"

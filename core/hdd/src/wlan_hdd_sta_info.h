@@ -33,7 +33,7 @@
 #include "sap_api.h"
 #include "cdp_txrx_cmn_struct.h"
 #include "sir_mac_prot_def.h"
-#include <linux/ieee80211.h>
+#include <platform/linux/ieee80211.h>
 #include <wlan_mlme_public_struct.h>
 
 /* Opaque handle for abstraction */

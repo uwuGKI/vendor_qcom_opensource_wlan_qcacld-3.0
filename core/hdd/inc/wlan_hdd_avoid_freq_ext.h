@@ -25,7 +25,7 @@
 
 #include <linux/netdevice.h>
 #include <net/netlink.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include <qca_vendor.h>
 #include "wlan_hdd_main.h"
 

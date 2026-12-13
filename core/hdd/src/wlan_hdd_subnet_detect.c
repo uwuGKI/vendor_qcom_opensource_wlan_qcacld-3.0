@@ -26,7 +26,7 @@
 #include <linux/version.h>
 #include <linux/module.h>
 #include <linux/kernel.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include <ani_global.h>
 #include "sme_api.h"
 #include "osif_sync.h"

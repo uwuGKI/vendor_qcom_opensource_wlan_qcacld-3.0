@@ -32,7 +32,7 @@
 #include "cds_regdomain.h"
 #include "cds_utils.h"
 #include "pld_common.h"
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "wlan_policy_mgr_ucfg.h"
 #include "sap_api.h"
 #include "wlan_hdd_hostapd.h"

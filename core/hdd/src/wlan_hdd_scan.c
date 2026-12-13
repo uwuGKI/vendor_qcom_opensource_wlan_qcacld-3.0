@@ -24,7 +24,7 @@
  */
 
 #include <linux/wireless.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 
 #include "wlan_hdd_includes.h"
 #include "cds_api.h"

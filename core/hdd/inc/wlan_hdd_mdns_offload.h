@@ -24,7 +24,7 @@
 #define __WLAN_HDD_MDNS_OFFLOAD_H
 
 #include <net/netlink.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include <qca_vendor.h>
 
 #ifdef WLAN_FEATURE_MDNS_OFFLOAD

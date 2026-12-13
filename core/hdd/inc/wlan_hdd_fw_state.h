@@ -27,7 +27,7 @@
 #define __WLAN_HDD_FW_STATE_H
 
 #ifdef FEATURE_FW_STATE
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 /**
  * wlan_hdd_cfg80211_get_fw_state() - get fw state
  * @wiphy: wiphy pointer

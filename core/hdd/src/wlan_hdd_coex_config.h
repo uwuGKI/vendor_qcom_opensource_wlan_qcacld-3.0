@@ -26,7 +26,7 @@
 #define __WLAN_HDD_COEX_CONFIG_H
 
 #ifdef FEATURE_COEX_CONFIG
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 
 /**
  * wlan_hdd_cfg80211_set_coex_config() - set coex configuration

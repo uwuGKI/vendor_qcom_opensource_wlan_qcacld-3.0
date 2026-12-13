@@ -24,7 +24,7 @@
 #ifndef __WLAN_HDD_CM_API_H
 #define __WLAN_HDD_CM_API_H
 
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "wlan_cm_public_struct.h"
 #include "osif_cm_util.h"
 #include "wlan_cm_roam_ucfg_api.h"

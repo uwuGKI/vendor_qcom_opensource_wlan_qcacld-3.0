@@ -34,7 +34,7 @@
 
 #ifdef FEATURE_WLAN_APF
 
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "sir_api.h"
 #include "wlan_hdd_main.h"
 #include "wmi_unified_param.h"

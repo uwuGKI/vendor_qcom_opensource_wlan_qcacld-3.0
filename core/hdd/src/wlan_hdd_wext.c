@@ -63,7 +63,7 @@
 #include "wlan_hdd_host_offload.h"
 
 #include <linux/wireless.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 
 #include "wlan_hdd_misc.h"
 

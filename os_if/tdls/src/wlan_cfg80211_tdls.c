@@ -25,7 +25,7 @@
 #include <qdf_status.h>
 #include <linux/wireless.h>
 #include <linux/netdevice.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include <wlan_cfg80211.h>
 #include <wlan_cfg80211_tdls.h>
 #include <wlan_osif_priv.h>

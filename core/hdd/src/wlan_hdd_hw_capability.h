@@ -26,7 +26,7 @@
 #define __WLAN_HDD_HW_CAPABILITY_H
 
 #ifdef FEATURE_HW_CAPABILITY
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 
 /**
  * wlan_hdd_cfg80211_get_hw_capability() - get hardware capability

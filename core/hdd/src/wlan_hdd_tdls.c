@@ -28,7 +28,7 @@
 #include "osif_sync.h"
 #include <wlan_hdd_hostapd.h>
 #include <wlan_hdd_trace.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include <linux/netdevice.h>
 #include <linux/skbuff.h>
 #include <linux/list.h>

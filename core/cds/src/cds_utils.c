@@ -45,7 +45,7 @@
 #include <linux/crypto.h>
 #include <linux/scatterlist.h>
 #include <linux/completion.h>
-#include <linux/ieee80211.h>
+#include <platform/linux/ieee80211.h>
 #include <crypto/hash.h>
 #include <crypto/aes.h>
 

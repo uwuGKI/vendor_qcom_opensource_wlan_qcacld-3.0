@@ -24,7 +24,7 @@
 #define __WLAN_HDD_GPIO_H__
 
 #include <qdf_types.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include <qca_vendor.h>
 
 #ifdef WLAN_FEATURE_GPIO_CFG

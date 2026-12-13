@@ -28,7 +28,7 @@
 #include "wlan_fw_offload_main.h"
 
 #ifdef FEATURE_MPTA_HELPER
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 
 /**
  * wlan_hdd_mpta_helper_enable() - enable/disable mpta helper

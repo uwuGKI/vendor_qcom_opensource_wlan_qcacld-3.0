@@ -28,7 +28,7 @@
 #include "osif_sync.h"
 #include <wlan_hdd_includes.h>
 #include <wlan_hdd_hostapd.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include "sme_api.h"
 #include "sme_qos_api.h"
 #include "wlan_hdd_p2p.h"

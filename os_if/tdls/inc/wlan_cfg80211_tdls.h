@@ -27,7 +27,7 @@
 #include <linux/version.h>
 #include <linux/netdevice.h>
 #include <linux/completion.h>
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 #include <qca_vendor.h>
 #include <wlan_tdls_public_structs.h>
 #include <qdf_list.h>

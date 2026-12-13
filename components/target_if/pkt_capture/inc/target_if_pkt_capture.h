@@ -30,7 +30,7 @@
 #include <wlan_pkt_capture_mgmt_txrx.h>
 #include <wlan_pkt_capture_public_structs.h>
 #include <target_if.h>
-#include <linux/ieee80211.h>
+#include <platform/linux/ieee80211.h>
 
 /**
  * target_if_pkt_capture_register_rx_ops() - Register packet capture RX ops

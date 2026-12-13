@@ -24,7 +24,7 @@
 #define __WLAN_HDD_BTC_CHAIN_MODE_H
 
 #ifdef FEATURE_BTC_CHAIN_MODE
-#include <net/cfg80211.h>
+#include <platform/net/cfg80211.h>
 
 /**
  * wlan_hdd_register_btc_chain_mode_handler() - register handler for BT coex
