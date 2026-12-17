@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-2.0
+
+load("//build/kernel/kleaf:kernel.bzl", "kernel_module")
+
+package(default_visibility = ["//visibility:public"])
+
+kernel_module(
+    name = "qcacld_modules",
+    srcs = glob([
+        "Kbuild",
+        "Makefile",
+        "components/**/*.c",
+        "components/**/*.h",
+        "core/**/*.c",
+        "core/**/*.h",
+        "os_if/**/*.c",
+        "os_if/**/*.h",
+        "uapi/**/*.h",
+        "configs/**",
+    ]) + [
+        "//vendor/qcom/opensource/platform-drivers:conn_compat_sources",
+        "//vendor/qcom/opensource/platform-drivers:kalama_compat_sources",
+        "//vendor/qcom/opensource/platform-drivers:shared_compat_sources",
+        "//vendor/qcom/opensource/wlan/fw-api:sources",
+        "//vendor/qcom/opensource/wlan/platform:headers",
+        "//vendor/qcom/opensource/wlan/qca-wifi-host-cmn:sources",
+    ],
+    outs = ["qca_cld3_kiwi_v2.ko"],
+    kernel_build = "//device/oneplus/aston:aston_kernel",
+    makefile = ["Makefile"],
+    deps = [
+        "//vendor/qcom/opensource/platform-drivers:clk-qcom",
+        "//vendor/qcom/opensource/platform-drivers:pinctrl-msm",
+        "//vendor/qcom/opensource/platform-drivers:qcom-dma-heaps",
+        "//vendor/qcom/opensource/platform-drivers:qcom_rpmh",
+        "//vendor/qcom/opensource/dataipa:dataipa_modules",
+        "//vendor/qcom/opensource/datarmnet:datarmnet_modules",
+        "//vendor/qcom/opensource/platform-drivers:platform_modules",
+        "//vendor/qcom/opensource/wlan/platform:wlan_platform_modules",
+    ],
+)

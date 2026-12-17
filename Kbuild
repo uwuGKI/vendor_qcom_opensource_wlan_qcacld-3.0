@@ -1,3 +1,44 @@
+KBUILD_EXTRA_SYMBOLS += $(wildcard $(obj)/../platform/*Module.symvers) $(wildcard $(obj)/../../platform-drivers/*Module.symvers) $(wildcard $(obj)/../../dataipa/*Module.symvers) $(wildcard $(obj)/../../datarmnet/*Module.symvers)
+# Explicit Kiwi v2 profile; use the sibling source tree without symlinks.
+MODNAME := qca_cld3_kiwi_v2
+DEVNAME := kiwi_v2
+WLAN_CTRL_NAME := wlan
+WLAN_PROFILE := kiwi_v2
+DYNAMIC_SINGLE_CHIP := kiwi_v2
+WLAN_ROOT := $(src)
+WLAN_COMMON_ROOT := ../qca-wifi-host-cmn
+WLAN_COMMON_INC := $(src)/../qca-wifi-host-cmn
+WLAN_FW_API := $(src)/../fw-api
+WLAN_PLATFORM_INC := $(src)/../platform/inc
+CONFIG_QCA_CLD_WLAN := m
+CONFIG_CNSS_OUT_OF_TREE := y
+CONFIG_CNSS2 := m
+CONFIG_CNSS2_QMI := y
+CONFIG_CNSS_QMI_SVC := m
+CONFIG_CNSS_PLAT_IPC_QMI_SVC := m
+CONFIG_CNSS_GENL := m
+CONFIG_WCNSS_MEM_PRE_ALLOC := m
+CONFIG_CNSS_UTILS := m
+CONFIG_BUS_AUTO_SUSPEND := y
+CONFIG_BUILD_TAG := n
+PD_ROOT := $(abspath $(src)/../../platform-drivers)
+# SPDX-License-Identifier: GPL-2.0
+LINUXINCLUDE := -I$(PD_ROOT)/include/conn_compat/override_inc -I$(PD_ROOT)/include/conn_compat/override_inc/uapi -I$(PD_ROOT)/include/shared_compat/gunyah_override_inc -I$(PD_ROOT)/include/shared_compat/gunyah_override_inc/uapi $(LINUXINCLUDE)
+K618_COMMON_FLAGS := -include $(PD_ROOT)/include/shared_compat/k618_compat.h \
+             -include $(PD_ROOT)/include/conn_compat/conn_mm_compat.h \
+             -I$(PD_ROOT)/include/shared_compat/include \
+             -I$(PD_ROOT)/include/shared_compat/include/uapi \
+             -I$(PD_ROOT)/include/shared_compat/arch_arm64_include \
+             -I$(PD_ROOT)/include/conn_compat/internal_inc \
+             -fno-sanitize=array-bounds -fno-sanitize=local-bounds -Wno-array-bounds \
+             -Wno-macro-redefined -Wno-missing-prototypes -Wno-unused-function -Wno-unused-variable \
+             -Wno-unused-but-set-variable -Wno-unused-but-set-parameter -Wno-implicit-fallthrough \
+             -Wno-format -Wno-enum-conversion -Wno-cast-function-type-strict \
+             -Wno-incompatible-pointer-types-discards-qualifiers 
+ccflags-y += $(K618_COMMON_FLAGS)
+subdir-ccflags-y += $(K618_COMMON_FLAGS)
+
+ccflags-y += -Wno-enum-conversion -Wno-fortify-source -Wno-unused-function -Wno-strict-prototypes
 # We can build either as part of a standalone Kernel build or as
 # an external module.  Determine which mechanism is being used
 ifeq ($(MODNAME),)
@@ -5,6 +46,9 @@ ifeq ($(MODNAME),)
 else
 	KERNEL_BUILD := n
 endif
+
+# Force user build
+TARGET_BUILD_VARIANT := user
 
 ifeq ($(KERNEL_BUILD), y)
 	# These are provided in external module based builds
@@ -40,10 +84,8 @@ endif
 #
 # This feature was backported to Android Common Kernel 5.15 via:
 # https://android-review.googlesource.com/c/kernel/common/+/2173923
-found = $(shell if grep -qF "nl80211_validate_key_link_id" $(srctree)/net/wireless/nl80211.c; then echo "yes" ;else echo "no" ;fi;)
-ifeq ($(findstring yes, $(found)), yes)
+# Linux 6.x+ / Android 5.15+ always has MLO key operation support (Kleaf does not stage .c files)
 cppflags-y += -DCFG80211_MLO_KEY_OPERATION_SUPPORT
-endif
 
 found = $(shell if grep -qF "struct link_station_parameters" $(srctree)/include/net/cfg80211.h; then echo "yes"; else echo "no"; fi;)
 ifeq ($(findstring yes, $(found)), yes)
@@ -170,6 +212,10 @@ HDD_OBJS := 	$(HDD_SRC_DIR)/wlan_hdd_assoc.o \
 		$(HDD_SRC_DIR)/wlan_hdd_tx_rx.o \
 		$(HDD_SRC_DIR)/wlan_hdd_wmm.o \
 		$(HDD_SRC_DIR)/wlan_hdd_wowl.o\
+
+#ifdef OPLUS_FEATURE_WIFI_SIGNAL
+KBUILD_CPPFLAGS += -DOPLUS_FEATURE_WIFI_SIGNAL
+#endif /* OPLUS_FEATURE_WIFI_SIGNAL */
 
 ifeq ($(CONFIG_UNIT_TEST), y)
 HDD_OBJS += $(HDD_SRC_DIR)/wlan_hdd_unit_test.o
@@ -3278,6 +3324,7 @@ INCS +=		$(COAP_WMI_INC)
 ccflags-y += $(INCS)
 
 cppflags-y +=	-DANI_OS_TYPE_ANDROID=6 \
+		-D__ANDROID_COMMON_KERNEL__ \
 		-Wall\
 		-Werror\
 		-D__linux__
@@ -4849,25 +4896,6 @@ ifneq ($(WLAN_CTRL_NAME),)
 ccflags-y += -DWLAN_CTRL_NAME=\"$(WLAN_CTRL_NAME)\"
 endif
 
-# inject some build related information
-ifeq ($(CONFIG_BUILD_TAG), y)
-CLD_CHECKOUT = $(shell cd "$(WLAN_ROOT)" && \
-	git reflog | grep -vm1 "}: cherry-pick: " | grep -oE ^[0-f]+)
-CLD_IDS = $(shell cd "$(WLAN_ROOT)" && \
-	git log -50 $(CLD_CHECKOUT)~..HEAD | \
-		sed -nE 's/^\s*Change-Id: (I[0-f]{10})[0-f]{30}\s*$$/\1/p' | \
-		paste -sd "," -)
-
-CMN_CHECKOUT = $(shell cd "$(WLAN_COMMON_INC)" && \
-	git reflog | grep -vm1 "}: cherry-pick: " | grep -oE ^[0-f]+)
-CMN_IDS = $(shell cd "$(WLAN_COMMON_INC)" && \
-	git log -50 $(CMN_CHECKOUT)~..HEAD | \
-		sed -nE 's/^\s*Change-Id: (I[0-f]{10})[0-f]{30}\s*$$/\1/p' | \
-		paste -sd "," -)
-BUILD_TAG = "cld:$(CLD_IDS); cmn:$(CMN_IDS); dev:$(DEVNAME)"
-ccflags-y += -DBUILD_TAG=\"$(BUILD_TAG)\"
-endif
-
 # Module information used by KBuild framework
 obj-$(CONFIG_QCA_CLD_WLAN) += $(MODNAME).o
 ifeq ($(CONFIG_WLAN_RESIDENT_DRIVER), y)
@@ -4886,3 +4914,7 @@ OBJS_DIRS += $(dir $(OBJS)) \
 CLEAN_DIRS := $(addsuffix *.o,$(sort $(OBJS_DIRS))) \
 	      $(addsuffix .*.o.cmd,$(sort $(OBJS_DIRS)))
 clean-files := $(CLEAN_DIRS)
+
+# Avoid MAX_ARG_STRLEN overflow in deep Bazel sandbox paths
+$(file >$(obj)/.qcacld_ccflags.rsp,$(ccflags-y))
+ccflags-y := @$(obj)/.qcacld_ccflags.rsp
