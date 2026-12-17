@@ -3769,6 +3769,44 @@ QDF_STATUS sme_generic_change_country_code(mac_handle_t mac_handle,
 	return status;
 }
 
+/* The HDD adapter and the current link may have different addresses.
+ * Snapshot both ends on the same live vdev before queueing a DHCP hint.
+ */
+static QDF_STATUS
+sme_dhcp_snapshot(struct mac_context *mac, uint8_t id, uint8_t *adapter_addr,
+		  tAniDHCPInd *ind)
+{
+	struct wlan_objmgr_vdev *vdev;
+	QDF_STATUS status = QDF_STATUS_E_INVAL;
+	enum QDF_OPMODE mode;
+
+	if (!mac->pdev || !adapter_addr)
+		return status;
+
+	vdev = wlan_objmgr_get_vdev_by_id_from_pdev(mac->pdev, id,
+						    WLAN_LEGACY_SME_ID);
+	if (!vdev)
+		return status;
+
+	wlan_vdev_obj_lock(vdev);
+	mode = wlan_vdev_mlme_get_opmode(vdev);
+	qdf_mem_copy(ind->adapterMacAddr.bytes, wlan_vdev_mlme_get_macaddr(vdev),
+		     QDF_MAC_ADDR_SIZE);
+	wlan_vdev_obj_unlock(vdev);
+	if (mode != ind->device_mode || qdf_is_macaddr_zero(&ind->adapterMacAddr))
+		goto out;
+	ind->vdev_id = id;
+	if (qdf_mem_cmp(ind->adapterMacAddr.bytes, adapter_addr, QDF_MAC_ADDR_SIZE))
+		sme_debug("DHCP vdev %u using link address", id);
+
+	status = wlan_vdev_get_bss_peer_mac(vdev, &ind->peerMacAddr);
+	if (QDF_IS_STATUS_SUCCESS(status) && qdf_is_macaddr_zero(&ind->peerMacAddr))
+		status = QDF_STATUS_E_INVAL;
+out:
+	wlan_objmgr_vdev_release_ref(vdev, WLAN_LEGACY_SME_ID);
+	return status;
+}
+
 /*
  * sme_dhcp_start_ind() -
  * API to signal the FW about the DHCP Start event.
@@ -3810,10 +3848,13 @@ QDF_STATUS sme_dhcp_start_ind(mac_handle_t mac_handle,
 		pMsg->msgType = WMA_DHCP_START_IND;
 		pMsg->msgLen = (uint16_t) sizeof(tAniDHCPInd);
 		pMsg->device_mode = device_mode;
-		qdf_mem_copy(pMsg->adapterMacAddr.bytes, macAddr,
-			     QDF_MAC_ADDR_SIZE);
-		wlan_mlme_get_bssid_vdev_id(mac->pdev, sessionId,
-					    &pMsg->peerMacAddr);
+		status = sme_dhcp_snapshot(mac, sessionId, macAddr, pMsg);
+		if (QDF_IS_STATUS_ERROR(status)) {
+			sme_warn_rl("No active DHCP start link for vdev %u", sessionId);
+			qdf_mem_free(pMsg);
+			sme_release_global_lock(&mac->sme);
+			return status;
+		}
 
 		message.type = WMA_DHCP_START_IND;
 		message.bodyptr = pMsg;
@@ -3876,11 +3917,13 @@ QDF_STATUS sme_dhcp_stop_ind(mac_handle_t mac_handle,
 		pMsg->msgType = WMA_DHCP_STOP_IND;
 		pMsg->msgLen = (uint16_t) sizeof(tAniDHCPInd);
 		pMsg->device_mode = device_mode;
-		qdf_mem_copy(pMsg->adapterMacAddr.bytes, macAddr,
-			     QDF_MAC_ADDR_SIZE);
-
-		wlan_mlme_get_bssid_vdev_id(mac->pdev, sessionId,
-					    &pMsg->peerMacAddr);
+		status = sme_dhcp_snapshot(mac, sessionId, macAddr, pMsg);
+		if (QDF_IS_STATUS_ERROR(status)) {
+			sme_warn_rl("No active DHCP stop link for vdev %u", sessionId);
+			qdf_mem_free(pMsg);
+			sme_release_global_lock(&mac->sme);
+			return status;
+		}
 
 		message.type = WMA_DHCP_STOP_IND;
 		message.bodyptr = pMsg;

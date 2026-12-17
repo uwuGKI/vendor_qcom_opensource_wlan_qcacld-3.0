@@ -97,7 +97,7 @@ __wlan_hdd_sysfs_freq_show(struct hdd_context *hdd_ctx,
 			   struct kobj_attribute *attr, char *buf)
 {
 	int ret = 0;
-	struct regulatory_channel chan_list[NUM_6GHZ_CHANNELS];
+	struct regulatory_channel *chan_list;
 	QDF_STATUS status;
 	uint32_t i;
 
@@ -114,20 +114,29 @@ __wlan_hdd_sysfs_freq_show(struct hdd_context *hdd_ctx,
 	if (!strcmp(wlan_reg_get_power_string(hdd_ctx->power_type), "INVALID"))
 		return -EINVAL;
 
+	chan_list = qdf_mem_malloc(sizeof(*chan_list) * NUM_6GHZ_CHANNELS);
+	if (!chan_list)
+		return -ENOMEM;
+
 	status = wlan_reg_get_6g_ap_master_chan_list(
 						hdd_ctx->pdev,
 						hdd_ctx->power_type,
 						chan_list);
+	if (QDF_IS_STATUS_ERROR(status)) {
+		qdf_mem_free(chan_list);
+		return qdf_status_to_os_return(status);
+	}
 
 	for (i = 0; i < NUM_6GHZ_CHANNELS; i++) {
 		if ((chan_list[i].state != CHANNEL_STATE_DISABLE) &&
 		    !(chan_list[i].chan_flags & REGULATORY_CHAN_DISABLED)) {
 			if ((PAGE_SIZE - ret) <= 0)
-				return ret;
+				break;
 			ret += scnprintf(buf + ret, PAGE_SIZE - ret,
 					"%d  ", chan_list[i].center_freq);
 		}
 	}
+	qdf_mem_free(chan_list);
 	return ret;
 }
 

@@ -17905,35 +17905,33 @@ hdd_convert_phy_bw_to_nl_bw(enum phy_ch_width bw)
 /**
  * hdd_fill_usable_channels_data() - Fill the data requested by userspace
  * @skb: SK buffer
- * @tb: List of attributes
  * @res_msg: structure of usable channel info
  * @count: no of usable channels
- *
- * Get the data corresponding to the attribute list specified in tb and
- * update the same to skb by populating the same attributes.
+ * @sent: number of channels left after filtering
  *
  * Return: 0 on success; error number on failure
  */
 static int
-hdd_fill_usable_channels_data(struct sk_buff *skb, struct nlattr **tb,
+hdd_fill_usable_channels_data(struct sk_buff *skb,
 			      struct get_usable_chan_res_params *res_msg,
-			      int count)
+			      uint32_t count, uint32_t *sent)
 {
 	struct nlattr *config, *chan_params;
-	uint8_t i, bw, j = 0;
+	uint32_t i, j = 0;
+	uint8_t bw;
 
 	config = nla_nest_start(skb,
 				QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_CHAN_INFO);
 	if (!config) {
 		hdd_err("nla nest start failure");
-		return -EINVAL;
+		return -EMSGSIZE;
 	}
-	for (i = 0; i < count ; i++) {
+	for (i = 0; i < count; i++) {
 		if (!res_msg[i].freq)
 			continue;
 		chan_params = nla_nest_start(skb, j);
 		if (!chan_params)
-			return -EINVAL;
+			return -EMSGSIZE;
 		j++;
 		bw = hdd_convert_phy_bw_to_nl_bw(res_msg[i].bw);
 		hdd_debug("populating chan_params freq %d bw %d iface mode %d, seg0 %d",
@@ -17952,12 +17950,13 @@ hdd_fill_usable_channels_data(struct sk_buff *skb, struct nlattr **tb,
 				QCA_WLAN_VENDOR_ATTR_CHAN_INFO_IFACE_MODE_MASK,
 				res_msg[i].iface_mode_mask)) {
 			hdd_err("nla put failure");
-			return -EINVAL;
+			return -EMSGSIZE;
 		}
 
 		nla_nest_end(skb, chan_params);
 	}
 	nla_nest_end(skb, config);
+	*sent = j;
 	return 0;
 }
 
@@ -17972,16 +17971,12 @@ hdd_fill_usable_channels_data(struct sk_buff *skb, struct nlattr **tb,
 static uint32_t
 hdd_get_usable_channel_len(uint32_t count)
 {
-	uint32_t len = 0;
-	struct get_usable_chan_res_params res_msg;
+	/* Five u32 attributes per nested entry. Even an empty result
+	 * carries the CHAN_INFO nest. cfg80211 adds the vendor envelope.
+	 */
+	uint32_t entry = nla_total_size(5 * nla_total_size(sizeof(uint32_t)));
 
-	len = nla_total_size(sizeof(res_msg.freq)) +
-		nla_total_size(sizeof(res_msg.seg0_freq)) +
-		nla_total_size(sizeof(res_msg.seg1_freq)) +
-		nla_total_size(sizeof(res_msg.bw)) +
-		nla_total_size(sizeof(res_msg.iface_mode_mask));
-
-	return len * count;
+	return nla_total_size(count * entry);
 }
 
 /**
@@ -17989,37 +17984,30 @@ hdd_get_usable_channel_len(uint32_t count)
  * @hdd_ctx: Pointer to hdd context
  * @res_msg: pointer to usable channel information
  * @count: number of channels
- * @tb: List of attributes
- *
- * Parse the attributes list tb and  get the data corresponding to the
- * attributes specified in tb. Send them as a vendor response.
+ * @sent: number of channels left after filtering
  *
  * Return: 0 on success; error number on failure
  */
 static int
 hdd_send_usable_channel(struct hdd_context *hdd_ctx,
 			struct get_usable_chan_res_params *res_msg,
-			uint32_t count,
-			struct nlattr **tb)
+			uint32_t count, uint32_t *sent)
 {
 	struct sk_buff *skb;
 	uint32_t skb_len;
 	int status;
 
-	skb_len = hdd_get_usable_channel_len(count);
-	if (!skb_len) {
-		hdd_err("No data requested");
-		return -EINVAL;
-	}
+	if (count > NUM_CHANNELS)
+		return -EOVERFLOW;
 
-	skb_len += NLMSG_HDRLEN;
+	skb_len = hdd_get_usable_channel_len(count);
 	skb = cfg80211_vendor_cmd_alloc_reply_skb(hdd_ctx->wiphy, skb_len);
 	if (!skb) {
 		hdd_info("cfg80211_vendor_cmd_alloc_reply_skb failed");
 		return -ENOMEM;
 	}
 
-	status = hdd_fill_usable_channels_data(skb, tb, res_msg, count);
+	status = hdd_fill_usable_channels_data(skb, res_msg, count, sent);
 	if (status)
 		goto fail;
 
@@ -18086,13 +18074,14 @@ hdd_convert_nl80211_to_reg_band_mask(enum nl80211_band band)
 	if (band & 1 << NL80211_BAND_6GHZ)
 		reg_band |= 1 << REG_BAND_6G;
 	if (band & 1 << NL80211_BAND_60GHZ)
-		hdd_err("band: %d not supported", NL80211_BAND_60GHZ);
+		hdd_debug("band mask 0x%x includes unsupported 60GHz bit",
+			  band);
 
 	return reg_band;
 }
 
 /**
- * __wlan_hdd_cfg80211_get_usable_channel() - get chain rssi
+ * __wlan_hdd_cfg80211_get_usable_channel() - query usable channels
  * @wiphy: wiphy pointer
  * @wdev: pointer to struct wireless_dev
  * @data: pointer to incoming NL vendor data
@@ -18110,7 +18099,8 @@ static int __wlan_hdd_cfg80211_get_usable_channel(struct wiphy *wiphy,
 	struct get_usable_chan_res_params *res_msg;
 	struct nlattr *tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_MAX + 1];
 	int ret = 0;
-	uint32_t count = 0;
+	uint32_t count = 0, sent = 0;
+	uint32_t bands = 0, modes = 0;
 	QDF_STATUS status;
 
 	if (QDF_GLOBAL_FTM_MODE == hdd_get_conparam()) {
@@ -18122,52 +18112,27 @@ static int __wlan_hdd_cfg80211_get_usable_channel(struct wiphy *wiphy,
 	if (0 != ret)
 		return ret;
 
-	res_msg = qdf_mem_malloc(NUM_CHANNELS *
-				 sizeof(*res_msg));
-
-	if (!res_msg) {
-		hdd_err("res_msg invalid");
-		return -EINVAL;
-	}
-
-	if (wlan_cfg80211_nla_parse(
-				tb, QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_MAX,
-				data, data_len, get_usable_channel_policy)) {
+	ret = wlan_cfg80211_nla_parse(tb, QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_MAX,
+				       data, data_len, get_usable_channel_policy);
+	if (ret) {
 		hdd_err("Invalid ATTR");
-		ret = -EINVAL;
-		goto err;
+		return ret;
 	}
 
-	if (!tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_BAND_MASK]) {
-		hdd_err("band mask not present");
-		req_msg.band_mask = hdd_get_all_band_mask();
-	} else {
-		req_msg.band_mask =
-		nla_get_u32(tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_BAND_MASK]);
-		if (!req_msg.band_mask)
-			req_msg.band_mask = hdd_get_all_band_mask();
-		else
-			req_msg.band_mask =
-			hdd_convert_nl80211_to_reg_band_mask(req_msg.band_mask);
-	}
-	if (!tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_IFACE_MODE_MASK]) {
-		hdd_err("iface mode mask not present");
-		req_msg.iface_mode_mask = hdd_get_all_iface_mode_mask();
-	} else {
-		req_msg.iface_mode_mask = nla_get_u32(
-		tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_IFACE_MODE_MASK]);
-		if (!req_msg.iface_mode_mask)
-			req_msg.iface_mode_mask = hdd_get_all_iface_mode_mask();
-	}
-
-	if (!tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_FILTER_MASK]) {
-		hdd_err("usable channels filter mask not present");
-		req_msg.filter_mask = 0;
-	} else {
-		req_msg.filter_mask =
-			nla_get_u32(
+	if (tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_BAND_MASK])
+		bands = nla_get_u32(tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_BAND_MASK]);
+	req_msg.band_mask = bands ? hdd_convert_nl80211_to_reg_band_mask(bands) :
+				    hdd_get_all_band_mask();
+	if (tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_IFACE_MODE_MASK])
+		modes = nla_get_u32(tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_IFACE_MODE_MASK]);
+	req_msg.iface_mode_mask = modes ? modes : hdd_get_all_iface_mode_mask();
+	if (tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_FILTER_MASK])
+		req_msg.filter_mask = nla_get_u32(
 			tb[QCA_WLAN_VENDOR_ATTR_USABLE_CHANNELS_FILTER_MASK]);
-	}
+
+	res_msg = qdf_mem_malloc(NUM_CHANNELS * sizeof(*res_msg));
+	if (!res_msg)
+		return -ENOMEM;
 
 	hdd_debug("get usable channel list for band %d mode %d filter %d",
 		  req_msg.band_mask, req_msg.iface_mode_mask,
@@ -18177,23 +18142,21 @@ static int __wlan_hdd_cfg80211_get_usable_channel(struct wiphy *wiphy,
 					     res_msg, &count);
 	if (QDF_STATUS_SUCCESS != status) {
 		hdd_err("get usable channel failed %d", status);
-		ret = -EINVAL;
+		ret = qdf_status_to_os_return(status);
 		goto err;
 	}
 	hdd_debug("usable channel count : %d", count);
 
-	ret = hdd_send_usable_channel(hdd_ctx, res_msg, count, tb);
-	if (ret) {
-		hdd_err("failed to send usable_channels");
-		ret = -EINVAL;
-		goto err;
-	}
+	ret = hdd_send_usable_channel(hdd_ctx, res_msg, count, &sent);
+	if (ret)
+		hdd_err("failed to send usable_channels: %d", ret);
+	else if (!sent)
+		hdd_info_rl("empty CHAN_INFO bands=0x%x modes=0x%x filters=0x%x count=%u",
+			    bands, modes, req_msg.filter_mask, count);
 
 err:
 	qdf_mem_free(res_msg);
-	if (ret)
-		return ret;
-	return qdf_status_to_os_return(status);
+	return ret;
 }
 #endif
 
@@ -27633,40 +27596,240 @@ QDF_STATUS hdd_mlo_dev_t2lm_notify_link_update(struct wlan_objmgr_vdev *vdev,
 }
 #endif
 
+/*
+ * Linux 6.18 cfg80211_ops signature adapters for 5.15 qcacld-3.0 (kiwi_v2)
+ */
+static int __k618_add_key(struct wiphy *wiphy, struct wireless_dev *wdev,
+			  int link_id, u8 key_index, bool pairwise,
+			  const u8 *mac_addr, struct key_params *params)
+{
+	if (!wdev || !wdev->netdev)
+		return -EOPNOTSUPP;
+#ifdef CFG80211_MLO_KEY_OPERATION_SUPPORT
+	return wlan_hdd_cfg80211_add_key(wiphy, wdev->netdev, link_id,
+					 key_index, pairwise, mac_addr, params);
+#else
+	(void)link_id;
+	return wlan_hdd_cfg80211_add_key(wiphy, wdev->netdev,
+					 key_index, pairwise, mac_addr, params);
+#endif
+}
+
+static int __k618_get_key(struct wiphy *wiphy, struct wireless_dev *wdev,
+			  int link_id, u8 key_index, bool pairwise,
+			  const u8 *mac_addr, void *cookie,
+			  void (*callback)(void *cookie, struct key_params *))
+{
+	if (!wdev || !wdev->netdev)
+		return -EOPNOTSUPP;
+#ifdef CFG80211_MLO_KEY_OPERATION_SUPPORT
+	return wlan_hdd_cfg80211_get_key(wiphy, wdev->netdev, link_id,
+					 key_index, pairwise, mac_addr,
+					 cookie, callback);
+#else
+	(void)link_id;
+	return wlan_hdd_cfg80211_get_key(wiphy, wdev->netdev,
+					 key_index, pairwise, mac_addr,
+					 cookie, callback);
+#endif
+}
+
+static int __k618_del_key(struct wiphy *wiphy, struct wireless_dev *wdev,
+			  int link_id, u8 key_index, bool pairwise,
+			  const u8 *mac_addr)
+{
+	if (!wdev || !wdev->netdev)
+		return -EOPNOTSUPP;
+#ifdef CFG80211_MLO_KEY_OPERATION_SUPPORT
+	return wlan_hdd_cfg80211_del_key(wiphy, wdev->netdev, link_id,
+					 key_index, pairwise, mac_addr);
+#else
+	(void)link_id;
+	return wlan_hdd_cfg80211_del_key(wiphy, wdev->netdev,
+					 key_index, pairwise, mac_addr);
+#endif
+}
+
+static int __k618_set_default_key(struct wiphy *wiphy, struct wireless_dev *wdev,
+				  int link_id, u8 key_index, bool unicast,
+				  bool multicast)
+{
+	if (!wdev || !wdev->netdev)
+		return -EOPNOTSUPP;
+#ifdef CFG80211_MLO_KEY_OPERATION_SUPPORT
+	return wlan_hdd_cfg80211_set_default_key(wiphy, wdev->netdev, link_id,
+						 key_index, unicast, multicast);
+#else
+	(void)link_id;
+	return wlan_hdd_cfg80211_set_default_key(wiphy, wdev->netdev,
+						 key_index, unicast, multicast);
+#endif
+}
+
+static int __k618_set_default_mgmt_key(struct wiphy *wiphy,
+				       struct wireless_dev *wdev,
+				       int link_id, u8 key_index)
+{
+	if (!wdev || !wdev->netdev)
+		return -EOPNOTSUPP;
+#ifdef CFG80211_MLO_KEY_OPERATION_SUPPORT
+	return wlan_hdd_set_default_mgmt_key(wiphy, wdev->netdev, link_id,
+					     key_index);
+#else
+	(void)link_id;
+	return wlan_hdd_set_default_mgmt_key(wiphy, wdev->netdev, key_index);
+#endif
+}
+
+static int __k618_set_default_beacon_key(struct wiphy *wiphy,
+					 struct wireless_dev *wdev,
+					 int link_id, u8 key_index)
+{
+	if (!wdev || !wdev->netdev)
+		return -EOPNOTSUPP;
+#ifdef CFG80211_MLO_KEY_OPERATION_SUPPORT
+	return wlan_hdd_cfg80211_set_default_beacon_key(wiphy, wdev->netdev,
+							link_id, key_index);
+#else
+	(void)link_id;
+	return wlan_hdd_cfg80211_set_default_beacon_key(wiphy, wdev->netdev,
+							key_index);
+#endif
+}
+
+static int __k618_add_station(struct wiphy *wiphy, struct wireless_dev *wdev,
+			      const u8 *mac, struct station_parameters *params)
+{
+	if (!wdev || !wdev->netdev)
+		return -EOPNOTSUPP;
+	return wlan_hdd_cfg80211_add_station(wiphy, wdev->netdev, mac, params);
+}
+
+static int __k618_del_station(struct wiphy *wiphy, struct wireless_dev *wdev,
+			      struct station_del_parameters *params)
+{
+	if (!wdev || !wdev->netdev)
+		return -EOPNOTSUPP;
+	return wlan_hdd_cfg80211_del_station(wiphy, wdev->netdev, params);
+}
+
+static int __k618_change_station(struct wiphy *wiphy, struct wireless_dev *wdev,
+				 const u8 *mac, struct station_parameters *params)
+{
+	if (!wdev || !wdev->netdev)
+		return -EOPNOTSUPP;
+	return wlan_hdd_change_station(wiphy, wdev->netdev, mac, params);
+}
+
+static int __k618_get_station(struct wiphy *wiphy, struct wireless_dev *wdev,
+			      const u8 *mac, struct station_info *sinfo)
+{
+	if (!wdev || !wdev->netdev)
+		return -EOPNOTSUPP;
+	return wlan_hdd_cfg80211_get_station(wiphy, wdev->netdev, mac, sinfo);
+}
+
+static int __k618_dump_station(struct wiphy *wiphy, struct wireless_dev *wdev,
+			       int idx, u8 *mac, struct station_info *sinfo)
+{
+	if (!wdev || !wdev->netdev)
+		return -EOPNOTSUPP;
+	return wlan_hdd_cfg80211_dump_station(wiphy, wdev->netdev, idx, mac, sinfo);
+}
+
+static int __k618_set_wiphy_params(struct wiphy *wiphy, int radio_idx, u32 changed)
+{
+	(void)radio_idx;
+	return wlan_hdd_cfg80211_set_wiphy_params(wiphy, changed);
+}
+
+static int __k618_set_tx_power(struct wiphy *wiphy, struct wireless_dev *wdev,
+			       int radio_idx, enum nl80211_tx_power_setting type,
+			       int mbm)
+{
+	(void)radio_idx;
+	return wlan_hdd_cfg80211_set_txpower(wiphy, wdev, type, mbm);
+}
+
+static int __k618_get_tx_power(struct wiphy *wiphy, struct wireless_dev *wdev,
+			       int radio_idx, unsigned int link_id, int *dbm)
+{
+	(void)radio_idx;
+	(void)link_id;
+	return wlan_hdd_cfg80211_get_txpower(wiphy, wdev, dbm);
+}
+
+static int __k618_remain_on_channel(struct wiphy *wiphy,
+				    struct wireless_dev *wdev,
+				    struct ieee80211_channel *chan,
+				    unsigned int duration, u64 *cookie,
+				    const u8 *rx_addr)
+{
+	(void)rx_addr;
+	return wlan_hdd_cfg80211_remain_on_channel(wiphy, wdev, chan, duration, cookie);
+}
+
+static int __k618_set_antenna(struct wiphy *wiphy, int radio_idx, u32 tx_ant, u32 rx_ant)
+{
+	(void)radio_idx;
+	return wlan_hdd_cfg80211_set_chainmask(wiphy, tx_ant, rx_ant);
+}
+
+static int __k618_get_antenna(struct wiphy *wiphy, int radio_idx, u32 *tx_ant, u32 *rx_ant)
+{
+	(void)radio_idx;
+	return wlan_hdd_cfg80211_get_chainmask(wiphy, tx_ant, rx_ant);
+}
+
+static int __k618_change_beacon(struct wiphy *wiphy, struct net_device *dev,
+				struct cfg80211_ap_update *info)
+{
+	return wlan_hdd_cfg80211_change_beacon(wiphy, dev, &info->beacon);
+}
+
+#ifdef FEATURE_MONITOR_MODE_SUPPORT
+static int __k618_set_monitor_channel(struct wiphy *wiphy, struct net_device *dev,
+				      struct cfg80211_chan_def *chandef)
+{
+	(void)dev;
+	return wlan_hdd_cfg80211_set_mon_ch(wiphy, chandef);
+}
+#endif
+
 static struct cfg80211_ops wlan_hdd_cfg80211_ops = {
 	.add_virtual_intf = wlan_hdd_add_virtual_intf,
 	.del_virtual_intf = wlan_hdd_del_virtual_intf,
 	.change_virtual_intf = wlan_hdd_cfg80211_change_iface,
-	.change_station = wlan_hdd_change_station,
+	.change_station = __k618_change_station,
 	.start_ap = wlan_hdd_cfg80211_start_ap,
-	.change_beacon = wlan_hdd_cfg80211_change_beacon,
+	.change_beacon = __k618_change_beacon,
 	.stop_ap = wlan_hdd_cfg80211_stop_ap,
 	.change_bss = wlan_hdd_cfg80211_change_bss,
-	.add_key = wlan_hdd_cfg80211_add_key,
-	.get_key = wlan_hdd_cfg80211_get_key,
-	.del_key = wlan_hdd_cfg80211_del_key,
+	.add_key = __k618_add_key,
+	.get_key = __k618_get_key,
+	.del_key = __k618_del_key,
 	.set_default_key = wlan_hdd_cfg80211_set_default_key,
 	.scan = wlan_hdd_cfg80211_scan,
 	.connect = wlan_hdd_cfg80211_connect,
 	.disconnect = wlan_hdd_cfg80211_disconnect,
-	.set_wiphy_params = wlan_hdd_cfg80211_set_wiphy_params,
-	.set_tx_power = wlan_hdd_cfg80211_set_txpower,
-	.get_tx_power = wlan_hdd_cfg80211_get_txpower,
-	.remain_on_channel = wlan_hdd_cfg80211_remain_on_channel,
+	.set_wiphy_params = __k618_set_wiphy_params,
+	.set_tx_power = __k618_set_tx_power,
+	.get_tx_power = __k618_get_tx_power,
+	.remain_on_channel = __k618_remain_on_channel,
 	.cancel_remain_on_channel = wlan_hdd_cfg80211_cancel_remain_on_channel,
 	.mgmt_tx = wlan_hdd_mgmt_tx,
 	.mgmt_tx_cancel_wait = wlan_hdd_cfg80211_mgmt_tx_cancel_wait,
-	.set_default_mgmt_key = wlan_hdd_set_default_mgmt_key,
+	.set_default_mgmt_key = __k618_set_default_mgmt_key,
 #if defined (CFG80211_BIGTK_CONFIGURATION_SUPPORT) || \
 	    (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0))
-	.set_default_beacon_key = wlan_hdd_cfg80211_set_default_beacon_key,
+	.set_default_beacon_key = __k618_set_default_beacon_key,
 #endif
 	.set_txq_params = wlan_hdd_set_txq_params,
-	.dump_station = wlan_hdd_cfg80211_dump_station,
-	.get_station = wlan_hdd_cfg80211_get_station,
+	.dump_station = __k618_dump_station,
+	.get_station = __k618_get_station,
 	.set_power_mgmt = wlan_hdd_cfg80211_set_power_mgmt,
-	.del_station = wlan_hdd_cfg80211_del_station,
-	.add_station = wlan_hdd_cfg80211_add_station,
+	.del_station = __k618_del_station,
+	.add_station = __k618_add_station,
 	.set_pmksa = wlan_hdd_cfg80211_set_pmksa,
 	.del_pmksa = wlan_hdd_cfg80211_del_pmksa,
 	.flush_pmksa = wlan_hdd_cfg80211_flush_pmksa,
@@ -27702,7 +27865,7 @@ static struct cfg80211_ops wlan_hdd_cfg80211_ops = {
 	.channel_switch = wlan_hdd_cfg80211_channel_switch,
 #endif
 #ifdef FEATURE_MONITOR_MODE_SUPPORT
-	.set_monitor_channel = wlan_hdd_cfg80211_set_mon_ch,
+	.set_monitor_channel = __k618_set_monitor_channel,
 #endif
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)) || \
 	defined(CFG80211_ABORT_SCAN)
@@ -27725,8 +27888,8 @@ static struct cfg80211_ops wlan_hdd_cfg80211_ops = {
 	.del_nan_func = wlan_hdd_cfg80211_del_nan_func,
 	.nan_change_conf = wlan_hdd_cfg80211_nan_change_conf,
 #endif
-	.set_antenna = wlan_hdd_cfg80211_set_chainmask,
-	.get_antenna = wlan_hdd_cfg80211_get_chainmask,
+	.set_antenna = __k618_set_antenna,
+	.get_antenna = __k618_get_antenna,
 	.get_channel = wlan_hdd_cfg80211_get_channel,
 	.set_bitrate_mask = wlan_hdd_cfg80211_set_bitrate_mask,
 	.tx_control_port = wlan_hdd_cfg80211_tx_control_port,

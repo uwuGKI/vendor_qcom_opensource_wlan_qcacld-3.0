@@ -49,3 +49,5 @@ module_param_cb(con_mode_ftm, &con_mode_ftm_ops, &con_mode_ftm,
 		S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
 
 module_param(country_code, charp, S_IRUSR | S_IRGRP | S_IROTH);
+
+MODULE_IMPORT_NS("DMA_BUF");

@@ -25,24 +25,51 @@
 #include "osif_vdev_sync.h"
 #include <wlan_hdd_sysfs_bmiss.h>
 #include <wlan_hdd_stats.h>
+#include "wlan_hdd_object_manager.h"
+#include <wlan_cm_ucfg_api.h>
 #include <wlan_cp_stats_mc_ucfg_api.h>
 
-static struct infra_cp_stats_event*
-wlan_hdd_get_bmiss(struct hdd_adapter *adapter)
+static int wlan_hdd_get_bmiss(struct hdd_adapter *adapter,
+			      struct infra_cp_stats_event **stats)
 {
-	struct hdd_station_ctx *hdd_sta_ctx;
-	uint8_t peer_mac[QDF_MAC_ADDR_SIZE];
-	int errno;
+	struct wlan_objmgr_vdev *vdev;
+	struct qdf_mac_addr peer, after;
+	int err = -ENOTCONN;
 
-	hdd_sta_ctx = WLAN_HDD_GET_STATION_CTX_PTR(adapter);
-	if (!hdd_sta_ctx) {
-		hdd_debug("hdd_sta_ctx received NULL");
-		return NULL;
+	*stats = NULL;
+	if (adapter->device_mode != QDF_STA_MODE &&
+	    adapter->device_mode != QDF_P2P_CLIENT_MODE)
+		return -EOPNOTSUPP;
+
+	vdev = hdd_objmgr_get_vdev_by_user(adapter, WLAN_OSIF_STATS_ID);
+	if (!vdev)
+		return -ENODEV;
+
+	/* The HDD connection cache can be empty even on an active link. */
+	if (!ucfg_cm_is_vdev_active(vdev) ||
+	    QDF_IS_STATUS_ERROR(wlan_vdev_get_bss_peer_mac(vdev, &peer)) ||
+	    qdf_is_macaddr_zero(&peer))
+		goto out;
+
+	err = -EIO;
+	*stats = wlan_cfg80211_mc_bmiss_get_infra_cp_stats(vdev, peer.bytes,
+							   &err);
+	if (!*stats) {
+		if (err >= 0)
+			err = -EIO;
+		goto out;
 	}
-	qdf_mem_copy(peer_mac, hdd_sta_ctx->conn_info.bssid.bytes,
-		     QDF_MAC_ADDR_SIZE);
-	return wlan_cfg80211_mc_bmiss_get_infra_cp_stats(adapter->vdev,
-							 peer_mac, &errno);
+
+	/* The firmware request can sleep across a disconnect or roam. */
+	if (!ucfg_cm_is_vdev_active(vdev) ||
+	    QDF_IS_STATUS_ERROR(wlan_vdev_get_bss_peer_mac(vdev, &after)) ||
+	    !qdf_is_macaddr_equal(&peer, &after))
+		err = -EAGAIN;
+	else
+		err = (*stats)->bmiss_infra_cp_stats ? 0 : -EIO;
+out:
+	hdd_objmgr_put_vdev_by_user(vdev, WLAN_OSIF_STATS_ID);
+	return err;
 }
 
 static ssize_t
@@ -66,27 +93,25 @@ __hdd_sysfs_bmiss_show(struct net_device *net_dev, char *buf)
 	if (!wlan_hdd_validate_modules_state(hdd_ctx))
 		return -EINVAL;
 
-	ev_ptr = wlan_hdd_get_bmiss(adapter);
-	if (!ev_ptr) {
-		hdd_err_rl("GET_BMISS failed");
-		return ret;
-	}
+	ret = wlan_hdd_get_bmiss(adapter, &ev_ptr);
+	if (ret)
+		goto free_stats;
 
 	ret = scnprintf(buf, PAGE_SIZE, "num_pre_bmiss:%u\n",
 			ev_ptr->bmiss_infra_cp_stats->num_pre_bmiss);
 	if (ret <= 0)
-		return ret;
+		goto free_stats;
 
 	for (idx = 0; idx < BMISS_STATS_RSSI_SAMPLES_MAX; idx++) {
 		if ((PAGE_SIZE - ret) <= 0)
-			return ret;
+			goto free_stats;
 
 		ret += scnprintf(
 			buf + ret, PAGE_SIZE - ret,
 			"rssi_sample%d-rssi:%d\n", idx,
 			ev_ptr->bmiss_infra_cp_stats->rssi_samples[idx].rssi);
 		if ((PAGE_SIZE - ret) <= 0)
-			return ret;
+			goto free_stats;
 
 		ret += scnprintf(
 			buf + ret, PAGE_SIZE - ret,
@@ -94,7 +119,7 @@ __hdd_sysfs_bmiss_show(struct net_device *net_dev, char *buf)
 			ev_ptr->bmiss_infra_cp_stats->rssi_samples[idx].sample_time);
 	}
 	if ((PAGE_SIZE - ret) <= 0)
-		return ret;
+		goto free_stats;
 
 	ret += scnprintf(buf + ret, PAGE_SIZE - ret,
 			 "rssi_sample_curr_index:%u\n"
@@ -118,8 +143,11 @@ __hdd_sysfs_bmiss_show(struct net_device *net_dev, char *buf)
 			 ev_ptr->bmiss_infra_cp_stats->cons_bmiss_stats.num_bitmask_wraparound,
 			 ev_ptr->bmiss_infra_cp_stats->cons_bmiss_stats.num_bcn_hist_lost);
 
-	qdf_mem_free(ev_ptr->bmiss_infra_cp_stats);
-	qdf_mem_free(ev_ptr);
+free_stats:
+	if (ev_ptr) {
+		qdf_mem_free(ev_ptr->bmiss_infra_cp_stats);
+		qdf_mem_free(ev_ptr);
+	}
 	return ret;
 }
 
@@ -149,8 +177,8 @@ int hdd_sysfs_bmiss_create(struct hdd_adapter *adapter)
 
 	error = device_create_file(&adapter->dev->dev,
 				   &dev_attr_bmiss);
-	if (!error)
-		hdd_err("could not create bmiss sysfs file");
+	if (error)
+		hdd_err("could not create bmiss sysfs file: %d", error);
 	return error;
 }
 

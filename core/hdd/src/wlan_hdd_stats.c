@@ -2279,6 +2279,7 @@ static int wlan_hdd_send_ll_stats_req(struct hdd_adapter *adapter,
 	QDF_STATUS status;
 	struct hdd_context *hdd_ctx = WLAN_HDD_GET_CTX(adapter);
 	void *cookie;
+	bool clubbed_with_station = false;
 	static const struct osif_request_params params = {
 		.priv_size = sizeof(*priv),
 		.timeout_ms = WLAN_WAIT_TIME_LL_STATS,
@@ -2294,6 +2295,8 @@ static int wlan_hdd_send_ll_stats_req(struct hdd_adapter *adapter,
 	status = wlan_hdd_set_station_stats_request_pending(adapter, req);
 	if (QDF_IS_STATUS_ERROR(status))
 		hdd_nofl_debug("Requesting LL_STATS only");
+	else
+		clubbed_with_station = true;
 
 	/*
 	 * FW can send radio stats with multiple events and for the first event
@@ -2341,8 +2344,9 @@ static int wlan_hdd_send_ll_stats_req(struct hdd_adapter *adapter,
 	ret = osif_request_wait_for_response(request);
 	if (ret) {
 		adapter->ll_stats_failure_count++;
-		hdd_err("Target response timed out request id %d request bitmap 0x%x ll_stats failure count %d",
-			priv->request_id, priv->request_bitmap,
+		hdd_err("LL_STATS(clubbed %d) timeout id %d bitmap 0x%x vdev %u failures %d",
+			clubbed_with_station, priv->request_id,
+			priv->request_bitmap, priv->vdev_id,
 			adapter->ll_stats_failure_count);
 		qdf_spin_lock(&priv->ll_stats_lock);
 		priv->request_bitmap = 0;
@@ -2376,7 +2380,15 @@ exit:
 
 	if (adapter->ll_stats_failure_count >=
 					HDD_MAX_ALLOWED_LL_STATS_FAILURE) {
-		cds_trigger_recovery(QDF_STATS_REQ_TIMEDOUT);
+		/*
+		 * Requests issued before the peer is mapped (boot, PCIe
+		 * resume) or during recovery must not escalate to a WLAN
+		 * reset: the FW/link simply was not ready for the request.
+		 */
+		if (clubbed_with_station && !cds_is_driver_recovering())
+			cds_trigger_recovery(QDF_STATS_REQ_TIMEDOUT);
+		else
+			hdd_info("LL_STATS timeouts without peer or during recovery: skip WLAN reset");
 		adapter->ll_stats_failure_count = 0;
 	}
 
@@ -6329,6 +6341,33 @@ static int wlan_hdd_get_sta_stats(struct wiphy *wiphy,
 	wlan_hdd_mlo_update_stats_info(adapter);
 	snr = adapter->snr;
 
+#ifdef OPLUS_FEATURE_WIFI_SIGNAL
+//Add for:Avoid upload invalid RSSI to upper layer when a new connection established.
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0))
+	{
+#define HW_VALID_RSSI_THRESHOLD (-90)
+		bool isValidRssi = true;
+		int i = 0;
+		if (adapter->rssi < HW_VALID_RSSI_THRESHOLD) {
+			for (i = 0; i < NUM_CHAINS_MAX; i++) {
+				if (adapter->hdd_stats.per_chain_rssi_stats.rssi[i] != WLAN_HDD_TGT_NOISE_FLOOR_DBM)
+					break;
+			}
+
+			if (i == NUM_CHAINS_MAX)
+				isValidRssi = false;
+		}
+
+		if (!isValidRssi) {
+			hdd_debug("get invalid RSSI from FW, use RSSI from scan result! HW combined RSSI=%d, Chain RSSI=%d.",
+				adapter->rssi, adapter->hdd_stats.per_chain_rssi_stats.rssi[0]);
+			adapter->rssi = 0;
+		}
+#undef HW_VALID_RSSI_THRESHOLD
+	}
+#endif
+#endif /* OPLUS_FEATURE_WIFI_SIGNAL */
+
 	/* for new connection there might be no valid previous RSSI */
 	if (!adapter->rssi) {
 		hdd_get_rssi_snr_by_bssid(adapter,
@@ -7291,7 +7330,9 @@ QDF_STATUS wlan_hdd_get_mib_stats(struct hdd_adapter *adapter)
 		return ret;
 	}
 
+#ifdef WLAN_DEBUGFS
 	hdd_debugfs_process_mib_stats(adapter, stats);
+#endif
 
 	wlan_cfg80211_mc_cp_stats_free_stats_event(stats);
 	return ret;

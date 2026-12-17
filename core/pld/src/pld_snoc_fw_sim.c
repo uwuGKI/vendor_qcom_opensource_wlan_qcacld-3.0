@@ -224,7 +224,7 @@ static int pld_snoc_fw_sim_resume_noirq(struct device *dev)
 	return 0;
 }
 
-static int pld_snoc_fw_sim_uevent(struct device *dev,
+static int pld_snoc_fw_sim_uevent(const struct device *dev,
 				  struct icnss_uevent_data *uevent)
 {
 	struct pld_context *pld_context;

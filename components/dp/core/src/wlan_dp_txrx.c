@@ -1,3 +1,4 @@
+#include <net/gro.h>
 /*
  * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  *

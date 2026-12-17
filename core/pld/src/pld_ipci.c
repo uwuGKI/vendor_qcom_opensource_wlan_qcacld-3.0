@@ -307,7 +307,7 @@ static int pld_update_hang_evt_data(struct icnss_uevent_hang_data *evt_data,
 	return 0;
 }
 
-static int pld_ipci_uevent(struct device *dev,
+static int pld_ipci_uevent(const struct device *dev,
 			   struct icnss_uevent_data *uevent)
 {
 	struct pld_context *pld_context;
@@ -359,7 +359,7 @@ out:
 	return 0;
 }
 #else
-static int pld_ipci_uevent(struct device *dev,
+static int pld_ipci_uevent(const struct device *dev,
 			   struct icnss_uevent_data *uevent)
 {
 	struct pld_context *pld_context;

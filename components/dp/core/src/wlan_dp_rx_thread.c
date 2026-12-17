@@ -828,13 +828,16 @@ static int dp_rx_tm_thread_napi_poll(qdf_napi_struct *napi, int budget)
  *
  * Return: None
  */
-static void dp_rx_tm_thread_napi_init(struct dp_rx_thread *rx_thread)
+static QDF_STATUS dp_rx_tm_thread_napi_init(struct dp_rx_thread *rx_thread)
 {
-	/* Todo - optimize to use only one dummy netdev for all thread napis */
-	qdf_net_if_create_dummy_if((struct qdf_net_if *)&rx_thread->netdev);
-	qdf_netif_napi_add(&rx_thread->netdev, &rx_thread->napi,
+	QDF_STATUS status = qdf_net_if_create_dummy_if(&rx_thread->netdev);
+
+	if (QDF_IS_STATUS_ERROR(status))
+		return status;
+	qdf_netif_napi_add(rx_thread->netdev, &rx_thread->napi,
 			   dp_rx_tm_thread_napi_poll, 64);
 	qdf_napi_enable(&rx_thread->napi);
+	return QDF_STATUS_SUCCESS;
 }
 
 /**
@@ -845,7 +848,12 @@ static void dp_rx_tm_thread_napi_init(struct dp_rx_thread *rx_thread)
  */
 static void dp_rx_tm_thread_napi_deinit(struct dp_rx_thread *rx_thread)
 {
+	if (!rx_thread->netdev)
+		return;
+	qdf_napi_disable(&rx_thread->napi);
 	qdf_netif_napi_del(&rx_thread->napi);
+	free_netdev(rx_thread->netdev);
+	rx_thread->netdev = NULL;
 }
 
 /*
@@ -885,14 +893,19 @@ static QDF_STATUS dp_rx_tm_thread_init(struct dp_rx_thread *rx_thread,
 	qdf_scnprintf(thread_name, sizeof(thread_name), "dp_rx_thread_%u", id);
 	dp_info("%s %u", thread_name, id);
 
+	rx_thread->netdev = NULL;
 	if (cdp_cfg_get(dp_rx_tm_get_soc_handle(rx_thread->rtm_handle_cmn),
-			cfg_dp_gro_enable))
-		dp_rx_tm_thread_napi_init(rx_thread);
+			cfg_dp_gro_enable)) {
+		qdf_status = dp_rx_tm_thread_napi_init(rx_thread);
+		if (QDF_IS_STATUS_ERROR(qdf_status))
+			return qdf_status;
+	}
 
 	rx_thread->task = qdf_create_thread(dp_rx_thread_loop,
 					    rx_thread, thread_name);
 	if (!rx_thread->task) {
 		dp_err("could not create dp_rx_thread %d", id);
+		dp_rx_tm_thread_napi_deinit(rx_thread);
 		return QDF_STATUS_E_FAILURE;
 	}
 

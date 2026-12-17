@@ -79,6 +79,7 @@
 #include "wlan_ipa_ucfg_api.h"
 #include <wlan_cfg80211_mc_cp_stats.h>
 #include "wlan_p2p_ucfg_api.h"
+#include "wlan_cm_ucfg_api.h"
 #include "wlan_mlme_ucfg_api.h"
 #include "wlan_osif_request_manager.h"
 #include <wlan_hdd_sar_limits.h>
@@ -2220,12 +2221,58 @@ err_ctx_null:
 	return -EPERM;
 }
 
+static void hdd_twt_ps_disable(struct hdd_adapter *adapter, uint8_t vdev_id,
+			       struct qdf_mac_addr *bssid)
+{
+#ifdef WLAN_SUPPORT_TWT
+	struct wlan_objmgr_vdev *vdev;
+	struct qdf_mac_addr cached, peer;
+
+	vdev = hdd_objmgr_get_vdev_by_user(adapter, WLAN_OSIF_POWER_ID);
+	if (!vdev)
+		return;
+
+	if (wlan_vdev_get_id(vdev) != vdev_id ||
+	    wlan_vdev_mlme_get_opmode(vdev) != QDF_STA_MODE ||
+	    !ucfg_cm_is_vdev_connected(vdev))
+		goto out;
+
+	/*
+	 * A link adapter may have no cached BSSID. Use its own BSS peer,
+	 * never an MLD address or a different AP during a roam.
+	 */
+	qdf_copy_macaddr(&cached, bssid);
+	if (QDF_IS_STATUS_ERROR(wlan_vdev_get_bss_peer_mac(vdev, &peer)) ||
+	    qdf_is_macaddr_zero(&peer) || qdf_is_macaddr_group(&peer) ||
+	    (!qdf_is_macaddr_zero(&cached) &&
+	     !qdf_is_macaddr_equal(&cached, &peer)) ||
+	    !qdf_is_macaddr_equal(&cached, bssid) ||
+	    !ucfg_cm_is_vdev_connected(vdev))
+		goto out;
+
+	if (qdf_is_macaddr_zero(&cached)) {
+		hdd_info("TWT using live BSS peer vdev %u", vdev_id);
+	} else {
+		/* Confirmation log for the normal (cached BSSID) branch,
+		 * so the selected peer can be verified from dmesg too.
+		 */
+		hdd_debug("TWT ps disable vdev %u: cached BSS peer selected",
+			  vdev_id);
+	}
+	hdd_twt_del_dialog_in_ps_disable(WLAN_HDD_GET_CTX(adapter), &peer,
+					 vdev_id);
+out:
+	hdd_objmgr_put_vdev_by_user(vdev, WLAN_OSIF_POWER_ID);
+#endif
+}
+
 int wlan_hdd_set_powersave(struct hdd_adapter *adapter,
 			   bool allow_power_save, uint32_t timeout)
 {
 	struct hdd_context *hdd_ctx;
 	QDF_STATUS status;
 	struct hdd_station_ctx *hdd_sta_ctx = NULL;
+	uint8_t vdev_id;
 
 	if (!adapter) {
 		hdd_err("Adapter NULL");
@@ -2244,16 +2291,14 @@ int wlan_hdd_set_powersave(struct hdd_adapter *adapter,
 		return -EINVAL;
 	}
 
+	vdev_id = adapter->vdev_id;
 	status = sme_ps_set_powersave(
-		hdd_ctx->mac_handle, adapter->vdev_id,
+		hdd_ctx->mac_handle, vdev_id,
 		allow_power_save, timeout,
 		hdd_sta_ctx->ap_supports_immediate_power_save);
-	if (!allow_power_save) {
-		if (adapter->device_mode == QDF_STA_MODE)
-			hdd_twt_del_dialog_in_ps_disable(hdd_ctx,
-						&hdd_sta_ctx->conn_info.bssid,
-						adapter->vdev_id);
-	}
+	if (!allow_power_save && adapter->device_mode == QDF_STA_MODE)
+		hdd_twt_ps_disable(adapter, vdev_id,
+				   &hdd_sta_ctx->conn_info.bssid);
 
 	return qdf_status_to_os_return(status);
 }

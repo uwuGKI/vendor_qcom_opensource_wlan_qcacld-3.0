@@ -4885,6 +4885,15 @@ void hdd_twt_del_dialog_in_ps_disable(struct hdd_context *hdd_ctx,
 	struct wmi_twt_del_dialog_param params = {0};
 	int ret;
 
+	/* Last line of defence: never send a TWT delete for an
+	 * all-zero or group peer address, whatever the caller had.
+	 */
+	if (!mac_addr || qdf_is_macaddr_zero(mac_addr) ||
+	    qdf_is_macaddr_group(mac_addr)) {
+		hdd_debug("vdev%d: skip TWT teardown for invalid peer", vdev_id);
+		return;
+	}
+
 	params.dialog_id = TWT_ALL_SESSIONS_DIALOG_ID;
 	params.vdev_id = vdev_id;
 	qdf_mem_copy(params.peer_macaddr, mac_addr->bytes, QDF_MAC_ADDR_SIZE);

@@ -1367,13 +1367,15 @@ typedef struct sAniGenericChangeCountryCodeReq {
  * @msgType: message type is same as the request type
  * @msgLen: length of the entire request
  * @device_mode: Mode of the device(ex:STA, AP)
- * @adapterMacAddr: MAC address of the adapter
+ * @vdev_id: originating interface, valid only with the address snapshot
+ * @adapterMacAddr: local link address of that vdev
  * @peerMacAddr: MAC address of the connected peer
  */
 typedef struct sAniDHCPStopInd {
 	uint16_t msgType;
 	uint16_t msgLen;
 	uint8_t device_mode;
+	uint8_t vdev_id;
 	struct qdf_mac_addr adapterMacAddr;
 	struct qdf_mac_addr peerMacAddr;
 } tAniDHCPInd, *tpAniDHCPInd;

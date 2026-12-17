@@ -610,6 +610,10 @@ QDF_STATUS wma_process_dhcp_ind(WMA_HANDLE handle,
 				tAniDHCPInd *ta_dhcp_ind)
 {
 	tp_wma_handle wma_handle = (tp_wma_handle) handle;
+	struct wlan_objmgr_vdev *vdev;
+	struct qdf_mac_addr bssid;
+	QDF_STATUS status = QDF_STATUS_E_INVAL;
+	bool same_link;
 	uint8_t vdev_id;
 	wmi_peer_set_param_cmd_fixed_param peer_set_param_fp = {0};
 
@@ -621,11 +625,32 @@ QDF_STATUS wma_process_dhcp_ind(WMA_HANDLE handle,
 		return QDF_STATUS_E_FAILURE;
 	}
 
-	if (wma_find_vdev_id_by_addr(wma_handle,
-				     ta_dhcp_ind->adapterMacAddr.bytes,
-				     &vdev_id)) {
-		wma_err("Failed to find vdev id for DHCP indication");
-		return QDF_STATUS_E_FAILURE;
+	/* A queued hint must not move to a different link after a roam or
+	 * vdev reuse. Check the originating link and BSS with a live reference.
+	 */
+	vdev_id = ta_dhcp_ind->vdev_id;
+	if (vdev_id >= wma_handle->max_bssid ||
+	    (ta_dhcp_ind->msgType != WMA_DHCP_START_IND &&
+	     ta_dhcp_ind->msgType != WMA_DHCP_STOP_IND))
+		return QDF_STATUS_E_INVAL;
+
+	vdev = wlan_objmgr_get_vdev_by_id_from_psoc(wma_handle->psoc, vdev_id,
+						    WLAN_LEGACY_WMA_ID);
+	if (!vdev) {
+		wma_err("Missing DHCP vdev %u", vdev_id);
+		return QDF_STATUS_E_INVAL;
+	}
+	wlan_vdev_obj_lock(vdev);
+	same_link = wlan_vdev_mlme_get_opmode(vdev) == ta_dhcp_ind->device_mode &&
+		    !qdf_mem_cmp(wlan_vdev_mlme_get_macaddr(vdev),
+				 ta_dhcp_ind->adapterMacAddr.bytes,
+				 QDF_MAC_ADDR_SIZE);
+	wlan_vdev_obj_unlock(vdev);
+	if (!same_link || wma_handle->interfaces[vdev_id].vdev != vdev ||
+	    QDF_IS_STATUS_ERROR(wlan_vdev_get_bss_peer_mac(vdev, &bssid)) ||
+	    !qdf_is_macaddr_equal(&bssid, &ta_dhcp_ind->peerMacAddr)) {
+		wma_err("Stale DHCP indication for vdev %u", vdev_id);
+		goto out;
 	}
 
 	wma_debug("WMA --> WMI_PEER_SET_PARAM triggered by DHCP, msgType=%s, device_mode=%d, macAddr=" QDF_MAC_ADDR_FMT,
@@ -644,8 +669,16 @@ QDF_STATUS wma_process_dhcp_ind(WMA_HANDLE handle,
 	WMI_CHAR_ARRAY_TO_MAC_ADDR(ta_dhcp_ind->peerMacAddr.bytes,
 				   &peer_set_param_fp.peer_macaddr);
 
-	return wmi_unified_process_dhcp_ind(wma_handle->wmi_handle,
-					    &peer_set_param_fp);
+	status = wmi_unified_process_dhcp_ind(wma_handle->wmi_handle,
+					      &peer_set_param_fp);
+	if (QDF_IS_STATUS_ERROR(status))
+		wma_err("DHCP hint failed vdev %u status %d", vdev_id, status);
+	else
+		wma_info("DHCP hint accepted vdev %u start %u", vdev_id,
+			 peer_set_param_fp.param_value);
+out:
+	wlan_objmgr_vdev_release_ref(vdev, WLAN_LEGACY_WMA_ID);
+	return status;
 }
 
 #ifdef WLAN_FEATURE_SR

@@ -1672,45 +1672,6 @@ wlan_cfg80211_mc_cp_stats_free_big_data_stats_event(
 #endif
 
 #ifdef CONFIG_WLAN_BMISS
-static void get_bmiss_infra_cp_stats(struct infra_cp_stats_event *ev,
-				     struct infra_cp_stats_event *priv)
-
-{
-	int idx = 0;
-
-	if (!ev || !ev->bmiss_infra_cp_stats) {
-		osif_err("got bmiss_infra_cp_stats as NULL");
-		return;
-	}
-	priv->bmiss_infra_cp_stats->num_pre_bmiss =
-					ev->bmiss_infra_cp_stats->num_pre_bmiss;
-	for (idx = 0; idx < BMISS_STATS_RSSI_SAMPLES_MAX; idx++) {
-		priv->bmiss_infra_cp_stats->rssi_samples[idx].rssi =
-			ev->bmiss_infra_cp_stats->rssi_samples[idx].rssi;
-		priv->bmiss_infra_cp_stats->rssi_samples[idx].sample_time =
-			ev->bmiss_infra_cp_stats->rssi_samples[idx].sample_time;
-	}
-	priv->bmiss_infra_cp_stats->rssi_sample_curr_index =
-			ev->bmiss_infra_cp_stats->rssi_sample_curr_index;
-	priv->bmiss_infra_cp_stats->num_first_bmiss =
-			ev->bmiss_infra_cp_stats->num_first_bmiss;
-	priv->bmiss_infra_cp_stats->num_final_bmiss =
-			ev->bmiss_infra_cp_stats->num_final_bmiss;
-	priv->bmiss_infra_cp_stats->num_null_sent_in_first_bmiss =
-		ev->bmiss_infra_cp_stats->num_null_sent_in_first_bmiss;
-	priv->bmiss_infra_cp_stats->num_null_failed_in_first_bmiss =
-		ev->bmiss_infra_cp_stats->num_null_failed_in_first_bmiss;
-	priv->bmiss_infra_cp_stats->num_null_sent_in_final_bmiss =
-		ev->bmiss_infra_cp_stats->num_null_sent_in_final_bmiss;
-	priv->bmiss_infra_cp_stats->num_null_failed_in_final_bmiss =
-		ev->bmiss_infra_cp_stats->num_null_failed_in_final_bmiss;
-	priv->bmiss_infra_cp_stats->cons_bmiss_stats.num_of_bmiss_sequences =
-	ev->bmiss_infra_cp_stats->cons_bmiss_stats.num_of_bmiss_sequences;
-	priv->bmiss_infra_cp_stats->cons_bmiss_stats.num_bitmask_wraparound =
-	ev->bmiss_infra_cp_stats->cons_bmiss_stats.num_bitmask_wraparound;
-	priv->bmiss_infra_cp_stats->cons_bmiss_stats.num_bcn_hist_lost =
-	ev->bmiss_infra_cp_stats->cons_bmiss_stats.num_bcn_hist_lost;
-}
 
 /**
  * infra_cp_stats_bmiss_response_cb() - callback function to handle stats event
@@ -1736,10 +1697,15 @@ void infra_cp_stats_bmiss_response_cb(struct infra_cp_stats_event *ev,
 
 	priv = osif_request_priv(request);
 
-	priv->action = ev->action;
-	priv->request_id = ev->request_id;
-	priv->status = ev->status;
-	get_bmiss_infra_cp_stats(ev, priv);
+	if (!ev || !ev->bmiss_infra_cp_stats) {
+		priv->status = 1;
+	} else {
+		priv->action = ev->action;
+		priv->request_id = ev->request_id;
+		priv->status = ev->status;
+		if (!priv->status)
+			*priv->bmiss_infra_cp_stats = *ev->bmiss_infra_cp_stats;
+	}
 
 	osif_request_complete(request);
 	osif_request_put(request);
@@ -1754,10 +1720,8 @@ wlan_cfg80211_mc_bmiss_get_infra_cp_stats(struct wlan_objmgr_vdev *vdev,
 					  int *errno)
 {
 	void *cookie;
-	int idx = 0;
 	QDF_STATUS status;
 	struct infra_cp_stats_event *priv, *out;
-	struct bmiss_infra_cp_stats_event *bmiss_event;
 	struct osif_request *request;
 	struct infra_cp_stats_cmd_info info = {0};
 	static const struct osif_request_params params = {
@@ -1796,12 +1760,9 @@ wlan_cfg80211_mc_bmiss_get_infra_cp_stats(struct wlan_objmgr_vdev *vdev,
 	priv->bmiss_infra_cp_stats =
 			qdf_mem_malloc(sizeof(*priv->bmiss_infra_cp_stats));
 	if (!priv->bmiss_infra_cp_stats) {
-		qdf_mem_free(out->bmiss_infra_cp_stats);
-		qdf_mem_free(out);
 		*errno = -ENOMEM;
-		return NULL;
+		goto get_bmiss_stats_fail;
 	}
-	bmiss_event = priv->bmiss_infra_cp_stats;
 	info.request_cookie = cookie;
 	info.stats_id = TYPE_REQ_CTRL_PATH_BMISS_STAT;
 	info.action = ACTION_REQ_CTRL_PATH_STAT_GET;
@@ -1809,8 +1770,7 @@ wlan_cfg80211_mc_bmiss_get_infra_cp_stats(struct wlan_objmgr_vdev *vdev,
 	info.num_pdev_ids = 0;
 	info.num_vdev_ids = MAX_BMISS_STAT_VDEV_ENTRIES;
 	info.vdev_id[0] = wlan_vdev_get_id(vdev);
-	info.num_mac_addr_list = MAX_TWT_STAT_MAC_ADDR_ENTRIES;
-	info.num_pdev_ids = 0;
+	info.num_mac_addr_list = MAX_BMISS_STAT_MAC_ADDR_ENTRIES;
 
 	qdf_mem_copy(&info.peer_mac_addr[0], mac, QDF_MAC_ADDR_SIZE);
 	status = ucfg_infra_cp_stats_register_resp_cb(wlan_vdev_get_psoc(vdev),
@@ -1835,34 +1795,14 @@ wlan_cfg80211_mc_bmiss_get_infra_cp_stats(struct wlan_objmgr_vdev *vdev,
 		goto get_bmiss_stats_fail;
 	}
 
-	out->request_id = priv->request_id;
-	out->bmiss_infra_cp_stats->num_pre_bmiss = bmiss_event->num_pre_bmiss;
-	out->bmiss_infra_cp_stats->num_pre_bmiss =
-					bmiss_event->num_pre_bmiss;
-	for (idx = 0; idx < BMISS_STATS_RSSI_SAMPLES_MAX; idx++) {
-		out->bmiss_infra_cp_stats->rssi_samples[idx].rssi =
-			bmiss_event->rssi_samples[idx].rssi;
-		out->bmiss_infra_cp_stats->rssi_samples[idx].sample_time =
-			bmiss_event->rssi_samples[idx].sample_time;
+	if (priv->status) {
+		*errno = -EIO;
+		goto get_bmiss_stats_fail;
 	}
-	out->bmiss_infra_cp_stats->rssi_sample_curr_index =
-					bmiss_event->rssi_sample_curr_index;
-	out->bmiss_infra_cp_stats->num_first_bmiss =
-					bmiss_event->num_first_bmiss;
-	out->bmiss_infra_cp_stats->num_null_sent_in_first_bmiss =
-				bmiss_event->num_null_sent_in_first_bmiss;
-	out->bmiss_infra_cp_stats->num_null_failed_in_first_bmiss =
-				bmiss_event->num_null_failed_in_first_bmiss;
-	out->bmiss_infra_cp_stats->num_null_sent_in_final_bmiss =
-				bmiss_event->num_null_sent_in_final_bmiss;
-	out->bmiss_infra_cp_stats->num_null_failed_in_final_bmiss =
-				bmiss_event->num_null_failed_in_final_bmiss;
-	out->bmiss_infra_cp_stats->cons_bmiss_stats.num_of_bmiss_sequences =
-			bmiss_event->cons_bmiss_stats.num_of_bmiss_sequences;
-	out->bmiss_infra_cp_stats->cons_bmiss_stats.num_bitmask_wraparound =
-			bmiss_event->cons_bmiss_stats.num_bitmask_wraparound;
-	out->bmiss_infra_cp_stats->cons_bmiss_stats.num_bcn_hist_lost =
-			bmiss_event->cons_bmiss_stats.num_bcn_hist_lost;
+
+	out->request_id = priv->request_id;
+	/* Copy the complete fixed-size payload, including num_final_bmiss. */
+	*out->bmiss_infra_cp_stats = *priv->bmiss_infra_cp_stats;
 
 	qdf_mem_copy(&out->bmiss_infra_cp_stats->peer_macaddr, mac,
 		     QDF_MAC_ADDR_SIZE);
