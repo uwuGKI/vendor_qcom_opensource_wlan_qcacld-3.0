@@ -11,3 +11,7 @@
 include $(WLAN_ROOT)/configs/qcs40x.snoc.perf_defconfig
 
 CONFIG_WLAN_CLD_DEV_PM_QOS := y
+CONFIG_PLD_SNOC_ICNSS_FLAG := y
+CONFIG_ICNSS2_HELIUM := y
+CONFIG_QCACLD_FEATURE_NAN := y
+WLAN_CTRL_NAME ?= wlan
